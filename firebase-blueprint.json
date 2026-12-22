@@ -1,0 +1,257 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized administrator membership record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["ADMIN"] },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "grantedAt"]
+    },
+    "OperatorUser": {
+      "title": "OperatorUser",
+      "description": "Authorized operations team member allowed to view and process BAM workspace tickets.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["OPERATOR", "REVIEWER"] },
+        "grantedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "grantedByUid", "createdAt"]
+    },
+    "SystemSetting": {
+      "title": "SystemSetting",
+      "description": "Global automation gate and workspace mode configuration.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mode": { "type": "string", "enum": ["OFF", "DRY_RUN", "LIVE"] },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "mode", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "AutomationRule": {
+      "title": "AutomationRule",
+      "description": "Policy rule controlling AI auto-approval and BAM 3 execution thresholds.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "integer" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 600 },
+        "intent": { "type": "string", "enum": ["UNKNOWN", "PART_INSTALLATION", "PART_REMOVAL", "PART_REPLACEMENT", "TRIP_UPDATE", "TRIP_ASSIGNMENT", "TRIP_CANCELLATION"] },
+        "enabled": { "type": "boolean" },
+        "autoApprove": { "type": "boolean" },
+        "autoExecute": { "type": "boolean" },
+        "minimumConfidence": { "type": "number" },
+        "actionCode": { "type": "string", "enum": ["APPROVE_HELPDESK_TICKET", "REJECT_HELPDESK_TICKET", "INSTALL_PART", "REMOVE_PART", "REPLACE_PART", "UPDATE_TRIP", "ASSIGN_TRIP", "CANCEL_TRIP", "CLOSE_HELPDESK_TICKET"] },
+        "requireCompleteEntities": { "type": "boolean" },
+        "requireTripValidation": { "type": "boolean" },
+        "requirePartValidation": { "type": "boolean" },
+        "maxRetries": { "type": "integer" },
+        "priority": { "type": "integer" },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "id", "name", "description", "intent", "enabled", "autoApprove", "autoExecute", "minimumConfidence", "actionCode", "requireCompleteEntities", "requireTripValidation", "requirePartValidation", "maxRetries", "priority", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "BamTicket": {
+      "title": "BamTicket",
+      "description": "Helpdesk ticket synced from BAM 3 or explicitly loaded as development seed data.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "integer" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "status": { "type": "string", "maxLength": 64 },
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High", "Critical"] },
+        "source": { "type": "string", "enum": ["BAM_API", "DEV_SEED"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAtIso": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "id", "title", "description", "status", "priority", "source", "createdBy", "ownerUid", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "TicketProcessing": {
+      "title": "TicketProcessing",
+      "description": "Execution pipeline state for a BAM helpdesk ticket.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "integer" },
+        "bamTicketId": { "type": "integer" },
+        "status": { "type": "string", "enum": ["NEW", "DETECTED", "PROCESSING", "CLASSIFYING", "CLASSIFIED", "VALIDATING", "WAITING_APPROVAL", "AUTO_APPROVED", "HUMAN_REVIEW", "APPROVED", "EXECUTING", "VERIFYING", "COMPLETED", "FAILED", "REJECTED"] },
+        "intent": { "type": "string", "enum": ["UNKNOWN", "PART_INSTALLATION", "PART_REMOVAL", "PART_REPLACEMENT", "TRIP_UPDATE", "TRIP_ASSIGNMENT", "TRIP_CANCELLATION"] },
+        "confidence": { "type": "number" },
+        "automationRuleId": { "type": "integer" },
+        "retryCount": { "type": "integer" },
+        "durationMs": { "type": "integer" },
+        "lastError": { "type": "string", "maxLength": 1000 },
+        "requiresHumanReview": { "type": "boolean" },
+        "correlationId": { "type": "string", "maxLength": 128 },
+        "ticketTitle": { "type": "string", "maxLength": 300 },
+        "ticketDescription": { "type": "string", "maxLength": 4000 },
+        "detectedAt": { "type": "string", "maxLength": 64 },
+        "processingStartedAt": { "type": "string", "maxLength": 64 },
+        "classifiedAt": { "type": "string", "maxLength": 64 },
+        "approvedAt": { "type": "string", "maxLength": 64 },
+        "executionStartedAt": { "type": "string", "maxLength": 64 },
+        "completedAt": { "type": "string", "maxLength": 64 },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "id", "bamTicketId", "status", "intent", "confidence", "retryCount", "requiresHumanReview", "correlationId", "ticketTitle", "ticketDescription", "detectedAt", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "AiDecisionRecord": {
+      "title": "AiDecisionRecord",
+      "description": "Immutable AI classification and dynamic entity extraction result.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "integer" },
+        "ticketProcessingId": { "type": "integer" },
+        "bamTicketId": { "type": "integer" },
+        "model": { "type": "string", "maxLength": 100 },
+        "promptVersion": { "type": "string", "maxLength": 32 },
+        "intent": { "type": "string", "enum": ["UNKNOWN", "PART_INSTALLATION", "PART_REMOVAL", "PART_REPLACEMENT", "TRIP_UPDATE", "TRIP_ASSIGNMENT", "TRIP_CANCELLATION"] },
+        "confidence": { "type": "number" },
+        "requestedAction": { "type": "string", "enum": ["APPROVE_HELPDESK_TICKET", "REJECT_HELPDESK_TICKET", "INSTALL_PART", "REMOVE_PART", "REPLACE_PART", "UPDATE_TRIP", "ASSIGN_TRIP", "CANCEL_TRIP", "CLOSE_HELPDESK_TICKET"] },
+        "entities": { "type": "object" },
+        "missingInformation": { "type": "array" },
+        "reasoningSummary": { "type": "string", "maxLength": 2000 },
+        "requiresHumanReview": { "type": "boolean" },
+        "rawResponse": { "type": "string", "maxLength": 8000 },
+        "createdAtIso": { "type": "string", "maxLength": 64 },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "id", "ticketProcessingId", "bamTicketId", "model", "promptVersion", "intent", "confidence", "requestedAction", "entities", "missingInformation", "reasoningSummary", "requiresHumanReview", "rawResponse", "createdAtIso", "ownerUid", "createdAt"]
+    },
+    "HumanReviewRecord": {
+      "title": "HumanReviewRecord",
+      "description": "Human review queue item requiring operator approval, correction, or rejection.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "integer" },
+        "ticketProcessingId": { "type": "integer" },
+        "bamTicketId": { "type": "integer" },
+        "reason": { "type": "string", "maxLength": 1500 },
+        "originalTicketTitle": { "type": "string", "maxLength": 300 },
+        "originalTicketDescription": { "type": "string", "maxLength": 4000 },
+        "aiIntent": { "type": "string", "enum": ["UNKNOWN", "PART_INSTALLATION", "PART_REMOVAL", "PART_REPLACEMENT", "TRIP_UPDATE", "TRIP_ASSIGNMENT", "TRIP_CANCELLATION"] },
+        "aiConfidence": { "type": "number" },
+        "humanCorrectedIntent": { "type": "string", "enum": ["UNKNOWN", "PART_INSTALLATION", "PART_REMOVAL", "PART_REPLACEMENT", "TRIP_UPDATE", "TRIP_ASSIGNMENT", "TRIP_CANCELLATION"] },
+        "extractedEntities": { "type": "object" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "CORRECTED"] },
+        "reviewedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedAt": { "type": "string", "maxLength": 64 },
+        "reviewNotes": { "type": "string", "maxLength": 1500 },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAtIso": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "id", "ticketProcessingId", "bamTicketId", "reason", "originalTicketTitle", "originalTicketDescription", "aiIntent", "aiConfidence", "extractedEntities", "status", "ownerUid", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "ActionExecutionRecord": {
+      "title": "ActionExecutionRecord",
+      "description": "Immutable record of dry-run or live BAM 3 API action execution and idempotency key.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "integer" },
+        "ticketProcessingId": { "type": "integer" },
+        "bamTicketId": { "type": "integer" },
+        "actionCode": { "type": "string", "enum": ["APPROVE_HELPDESK_TICKET", "REJECT_HELPDESK_TICKET", "INSTALL_PART", "REMOVE_PART", "REPLACE_PART", "UPDATE_TRIP", "ASSIGN_TRIP", "CANCEL_TRIP", "CLOSE_HELPDESK_TICKET"] },
+        "idempotencyKey": { "type": "string", "maxLength": 200 },
+        "requestPayload": { "type": "object" },
+        "responsePayload": { "type": "object" },
+        "status": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED", "DRY_RUN_SIMULATED"] },
+        "startedAt": { "type": "string", "maxLength": 64 },
+        "completedAt": { "type": "string", "maxLength": 64 },
+        "retryCount": { "type": "integer" },
+        "httpStatusCode": { "type": "integer" },
+        "errorMessage": { "type": "string", "maxLength": 1500 },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "id", "ticketProcessingId", "bamTicketId", "actionCode", "idempotencyKey", "requestPayload", "responsePayload", "status", "startedAt", "retryCount", "ownerUid", "createdAt"]
+    },
+    "AuditLogRecord": {
+      "title": "AuditLogRecord",
+      "description": "Append-only forensic audit log entry.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "integer" },
+        "ticketId": { "type": "integer" },
+        "actorType": { "type": "string", "enum": ["USER", "AI", "SYSTEM", "WORKER", "ADMIN"] },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "eventType": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "oldValue": { "type": "string", "maxLength": 500 },
+        "newValue": { "type": "string", "maxLength": 500 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "correlationId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "id", "actorType", "actorId", "eventType", "description", "timestamp", "correlationId", "ownerUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role documents checked by isAdmin()."
+    },
+    "/operators/{userId}": {
+      "schema": { "$ref": "#/entities/OperatorUser" },
+      "description": "Authorized operator role documents."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SystemSetting" },
+      "description": "Workspace automation mode configuration."
+    },
+    "/rules/{ruleId}": {
+      "schema": { "$ref": "#/entities/AutomationRule" },
+      "description": "Automation engine policy rules."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/BamTicket" },
+      "description": "Helpdesk tickets persisted in Firestore."
+    },
+    "/ticketProcessings/{processingId}": {
+      "schema": { "$ref": "#/entities/TicketProcessing" },
+      "description": "Ticket processing workflow states."
+    },
+    "/aiDecisions/{decisionId}": {
+      "schema": { "$ref": "#/entities/AiDecisionRecord" },
+      "description": "AI intent classification and entity extraction records."
+    },
+    "/humanReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/HumanReviewRecord" },
+      "description": "Human review queue items."
+    },
+    "/actionExecutions/{executionId}": {
+      "schema": { "$ref": "#/entities/ActionExecutionRecord" },
+      "description": "BAM 3 execution history and idempotency records."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogRecord" },
+      "description": "Append-only forensic audit timeline."
+    }
+  }
+}

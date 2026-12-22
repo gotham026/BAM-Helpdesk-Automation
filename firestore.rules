@@ -1,0 +1,523 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isVerified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'mbreshtanid@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOperator() {
+      return isAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/operators/$(request.auth.uid))
+      );
+    }
+
+    function isValidWorkspaceId(val) {
+      return val is string && val.size() >= 1 && val.size() <= 64 && val == 'bam-primary';
+    }
+
+    function isValidIntent(val) {
+      return val is string && val in [
+        'UNKNOWN',
+        'PART_INSTALLATION',
+        'PART_REMOVAL',
+        'PART_REPLACEMENT',
+        'TRIP_UPDATE',
+        'TRIP_ASSIGNMENT',
+        'TRIP_CANCELLATION'
+      ];
+    }
+
+    function isValidActionCode(val) {
+      return val is string && val in [
+        'APPROVE_HELPDESK_TICKET',
+        'REJECT_HELPDESK_TICKET',
+        'INSTALL_PART',
+        'REMOVE_PART',
+        'REPLACE_PART',
+        'UPDATE_TRIP',
+        'ASSIGN_TRIP',
+        'CANCEL_TRIP',
+        'CLOSE_HELPDESK_TICKET'
+      ];
+    }
+
+    function isValidProcessingStatus(val) {
+      return val is string && val in [
+        'NEW',
+        'DETECTED',
+        'PROCESSING',
+        'CLASSIFYING',
+        'CLASSIFIED',
+        'VALIDATING',
+        'WAITING_APPROVAL',
+        'AUTO_APPROVED',
+        'HUMAN_REVIEW',
+        'APPROVED',
+        'EXECUTING',
+        'VERIFYING',
+        'COMPLETED',
+        'FAILED',
+        'REJECTED'
+      ];
+    }
+
+    function isValidPriority(val) {
+      return val is string && val in ['Low', 'Medium', 'High', 'Critical'];
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalInt(data, key) {
+      return !(key in data) || data[key] is int;
+    }
+
+    // Entity validation blueprints (called on both create and update; no existing()/diff() inside)
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'role', 'grantedAt']) &&
+        data.keys().hasOnly(['uid', 'role', 'grantedAt']) &&
+        isValidId(data.uid) &&
+        data.role == 'ADMIN' &&
+        data.grantedAt is timestamp;
+    }
+
+    function isValidOperatorUser(data) {
+      return data.keys().hasAll(['uid', 'role', 'grantedByUid', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'role', 'grantedByUid', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.role in ['OPERATOR', 'REVIEWER'] &&
+        isValidId(data.grantedByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSystemSetting(data) {
+      return data.keys().hasAll(['workspaceId', 'mode', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'mode', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+        isValidWorkspaceId(data.workspaceId) &&
+        data.mode in ['OFF', 'DRY_RUN', 'LIVE'] &&
+        isValidId(data.updatedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAutomationRule(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'name', 'description', 'intent', 'enabled',
+          'autoApprove', 'autoExecute', 'minimumConfidence', 'actionCode',
+          'requireCompleteEntities', 'requireTripValidation', 'requirePartValidation',
+          'maxRetries', 'priority', 'updatedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'name', 'description', 'intent', 'enabled',
+          'autoApprove', 'autoExecute', 'minimumConfidence', 'actionCode',
+          'requireCompleteEntities', 'requireTripValidation', 'requirePartValidation',
+          'maxRetries', 'priority', 'updatedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidWorkspaceId(data.workspaceId) &&
+        data.id is int && data.id >= 1 && data.id <= 100000 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.description is string && data.description.size() <= 600 &&
+        isValidIntent(data.intent) &&
+        data.enabled is bool &&
+        data.autoApprove is bool &&
+        data.autoExecute is bool &&
+        data.minimumConfidence is number && data.minimumConfidence >= 0 && data.minimumConfidence <= 1 &&
+        isValidActionCode(data.actionCode) &&
+        data.requireCompleteEntities is bool &&
+        data.requireTripValidation is bool &&
+        data.requirePartValidation is bool &&
+        data.maxRetries is int && data.maxRetries >= 0 && data.maxRetries <= 20 &&
+        data.priority is int && data.priority >= 0 && data.priority <= 1000 &&
+        isValidId(data.updatedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBamTicket(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'title', 'description', 'status', 'priority',
+          'source', 'createdBy', 'ownerUid', 'createdAtIso', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'title', 'description', 'status', 'priority',
+          'source', 'createdBy', 'ownerUid', 'createdAtIso', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidWorkspaceId(data.workspaceId) &&
+        data.id is int && data.id >= 1 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
+        data.description is string && data.description.size() <= 4000 &&
+        data.status is string && data.status.size() >= 1 && data.status.size() <= 64 &&
+        isValidPriority(data.priority) &&
+        data.source in ['BAM_API', 'DEV_SEED'] &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        isValidId(data.ownerUid) &&
+        data.createdAtIso is string && data.createdAtIso.size() <= 64 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTicketProcessing(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'bamTicketId', 'status', 'intent', 'confidence',
+          'retryCount', 'requiresHumanReview', 'correlationId', 'ticketTitle',
+          'ticketDescription', 'detectedAt', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'bamTicketId', 'status', 'intent', 'confidence',
+          'automationRuleId', 'retryCount', 'durationMs', 'lastError',
+          'requiresHumanReview', 'correlationId', 'ticketTitle', 'ticketDescription',
+          'detectedAt', 'processingStartedAt', 'classifiedAt', 'approvedAt',
+          'executionStartedAt', 'completedAt', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidWorkspaceId(data.workspaceId) &&
+        data.id is int && data.id >= 1 &&
+        data.bamTicketId is int && data.bamTicketId >= 1 &&
+        isValidProcessingStatus(data.status) &&
+        isValidIntent(data.intent) &&
+        data.confidence is number && data.confidence >= 0 && data.confidence <= 1 &&
+        isOptionalInt(data, 'automationRuleId') &&
+        data.retryCount is int && data.retryCount >= 0 && data.retryCount <= 50 &&
+        isOptionalInt(data, 'durationMs') &&
+        isOptionalString(data, 'lastError', 1000) &&
+        data.requiresHumanReview is bool &&
+        data.correlationId is string && data.correlationId.size() >= 1 && data.correlationId.size() <= 128 &&
+        data.ticketTitle is string && data.ticketTitle.size() <= 300 &&
+        data.ticketDescription is string && data.ticketDescription.size() <= 4000 &&
+        data.detectedAt is string && data.detectedAt.size() <= 64 &&
+        isOptionalString(data, 'processingStartedAt', 64) &&
+        isOptionalString(data, 'classifiedAt', 64) &&
+        isOptionalString(data, 'approvedAt', 64) &&
+        isOptionalString(data, 'executionStartedAt', 64) &&
+        isOptionalString(data, 'completedAt', 64) &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAiDecision(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'ticketProcessingId', 'bamTicketId', 'model',
+          'promptVersion', 'intent', 'confidence', 'requestedAction', 'entities',
+          'missingInformation', 'reasoningSummary', 'requiresHumanReview',
+          'rawResponse', 'createdAtIso', 'ownerUid', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'ticketProcessingId', 'bamTicketId', 'model',
+          'promptVersion', 'intent', 'confidence', 'requestedAction', 'entities',
+          'missingInformation', 'reasoningSummary', 'requiresHumanReview',
+          'rawResponse', 'createdAtIso', 'ownerUid', 'createdAt'
+        ]) &&
+        isValidWorkspaceId(data.workspaceId) &&
+        data.id is int && data.id >= 1 &&
+        data.ticketProcessingId is int && data.ticketProcessingId >= 0 &&
+        data.bamTicketId is int && data.bamTicketId >= 1 &&
+        data.model is string && data.model.size() >= 1 && data.model.size() <= 100 &&
+        data.promptVersion is string && data.promptVersion.size() >= 1 && data.promptVersion.size() <= 32 &&
+        isValidIntent(data.intent) &&
+        data.confidence is number && data.confidence >= 0 && data.confidence <= 1 &&
+        isValidActionCode(data.requestedAction) &&
+        data.entities is map && data.entities.size() <= 25 &&
+        data.missingInformation is list && data.missingInformation.size() <= 20 &&
+        (data.missingInformation.size() == 0 || data.missingInformation[0] is string) &&
+        data.reasoningSummary is string && data.reasoningSummary.size() <= 2000 &&
+        data.requiresHumanReview is bool &&
+        data.rawResponse is string && data.rawResponse.size() <= 8000 &&
+        data.createdAtIso is string && data.createdAtIso.size() <= 64 &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidHumanReview(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'ticketProcessingId', 'bamTicketId', 'reason',
+          'originalTicketTitle', 'originalTicketDescription', 'aiIntent',
+          'aiConfidence', 'extractedEntities', 'status', 'ownerUid',
+          'createdAtIso', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'ticketProcessingId', 'bamTicketId', 'reason',
+          'originalTicketTitle', 'originalTicketDescription', 'aiIntent',
+          'aiConfidence', 'humanCorrectedIntent', 'extractedEntities', 'status',
+          'reviewedByUid', 'reviewedBy', 'reviewedAt', 'reviewNotes',
+          'ownerUid', 'createdAtIso', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidWorkspaceId(data.workspaceId) &&
+        data.id is int && data.id >= 1 &&
+        data.ticketProcessingId is int && data.ticketProcessingId >= 1 &&
+        data.bamTicketId is int && data.bamTicketId >= 1 &&
+        data.reason is string && data.reason.size() <= 1500 &&
+        data.originalTicketTitle is string && data.originalTicketTitle.size() <= 300 &&
+        data.originalTicketDescription is string && data.originalTicketDescription.size() <= 4000 &&
+        isValidIntent(data.aiIntent) &&
+        data.aiConfidence is number && data.aiConfidence >= 0 && data.aiConfidence <= 1 &&
+        (!('humanCorrectedIntent' in data) || isValidIntent(data.humanCorrectedIntent)) &&
+        data.extractedEntities is map && data.extractedEntities.size() <= 25 &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED', 'CORRECTED'] &&
+        (!('reviewedByUid' in data) || isValidId(data.reviewedByUid)) &&
+        isOptionalString(data, 'reviewedBy', 128) &&
+        isOptionalString(data, 'reviewedAt', 64) &&
+        isOptionalString(data, 'reviewNotes', 1500) &&
+        isValidId(data.ownerUid) &&
+        data.createdAtIso is string && data.createdAtIso.size() <= 64 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActionExecution(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'ticketProcessingId', 'bamTicketId', 'actionCode',
+          'idempotencyKey', 'requestPayload', 'responsePayload', 'status',
+          'startedAt', 'retryCount', 'ownerUid', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'ticketProcessingId', 'bamTicketId', 'actionCode',
+          'idempotencyKey', 'requestPayload', 'responsePayload', 'status',
+          'startedAt', 'completedAt', 'retryCount', 'httpStatusCode', 'errorMessage',
+          'ownerUid', 'createdAt'
+        ]) &&
+        isValidWorkspaceId(data.workspaceId) &&
+        data.id is int && data.id >= 1 &&
+        data.ticketProcessingId is int && data.ticketProcessingId >= 1 &&
+        data.bamTicketId is int && data.bamTicketId >= 1 &&
+        isValidActionCode(data.actionCode) &&
+        data.idempotencyKey is string && data.idempotencyKey.size() >= 1 && data.idempotencyKey.size() <= 200 &&
+        data.requestPayload is map && data.requestPayload.size() <= 30 &&
+        data.responsePayload is map && data.responsePayload.size() <= 40 &&
+        data.status in ['PENDING', 'SUCCESS', 'FAILED', 'DRY_RUN_SIMULATED'] &&
+        data.startedAt is string && data.startedAt.size() <= 64 &&
+        isOptionalString(data, 'completedAt', 64) &&
+        data.retryCount is int && data.retryCount >= 0 && data.retryCount <= 50 &&
+        isOptionalInt(data, 'httpStatusCode') &&
+        isOptionalString(data, 'errorMessage', 1500) &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'actorType', 'actorId', 'eventType',
+          'description', 'timestamp', 'correlationId', 'ownerUid', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'ticketId', 'actorType', 'actorId', 'eventType',
+          'description', 'oldValue', 'newValue', 'timestamp', 'correlationId',
+          'ownerUid', 'createdAt'
+        ]) &&
+        isValidWorkspaceId(data.workspaceId) &&
+        data.id is int && data.id >= 1 &&
+        isOptionalInt(data, 'ticketId') &&
+        data.actorType in ['USER', 'AI', 'SYSTEM', 'WORKER', 'ADMIN'] &&
+        data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128 &&
+        data.eventType is string && data.eventType.size() >= 1 && data.eventType.size() <= 100 &&
+        data.description is string && data.description.size() <= 2000 &&
+        isOptionalString(data, 'oldValue', 500) &&
+        isOptionalString(data, 'newValue', 500) &&
+        data.timestamp is string && data.timestamp.size() <= 64 &&
+        data.correlationId is string && data.correlationId.size() >= 1 && data.correlationId.size() <= 128 &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp;
+    }
+
+    // Startup connection check document (read-only)
+    match /test/connection {
+      allow get: if isVerified();
+    }
+
+    // Admin membership (no client writes)
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isVerified() && (request.auth.uid == userId || isAdmin());
+    }
+
+    // Operator membership (admin managed)
+    match /operators/{userId} {
+      allow get: if isValidId(userId) && isVerified() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) && isValidOperatorUser(incoming()) &&
+        incoming().uid == userId &&
+        incoming().grantedByUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(userId) && isValidOperatorUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().grantedByUid == existing().grantedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role']);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Workspace automation settings (mode: OFF / DRY_RUN / LIVE)
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && isOperator();
+      allow create: if isAdmin() && isValidId(settingId) && isValidSystemSetting(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(settingId) && isValidSystemSetting(incoming()) &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['mode', 'updatedByUid', 'updatedAt']);
+    }
+
+    // Automation rules
+    match /rules/{ruleId} {
+      allow get: if isValidId(ruleId) && isOperator();
+      allow list: if isOperator() && resource.data.workspaceId == 'bam-primary';
+      allow create: if isAdmin() && isValidId(ruleId) && isValidAutomationRule(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(ruleId) && isValidAutomationRule(incoming()) &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'description', 'intent', 'enabled', 'autoApprove', 'autoExecute',
+          'minimumConfidence', 'actionCode', 'requireCompleteEntities',
+          'requireTripValidation', 'requirePartValidation', 'maxRetries',
+          'priority', 'updatedByUid', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(ruleId);
+    }
+
+    // Helpdesk tickets
+    match /tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && isOperator();
+      allow list: if isOperator() && resource.data.workspaceId == 'bam-primary';
+      allow create: if isOperator() && isValidId(ticketId) && isValidBamTicket(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOperator() && isValidId(ticketId) && isValidBamTicket(incoming()) &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().id == existing().id &&
+        incoming().source == existing().source &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAtIso == existing().createdAtIso &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['priority', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'status', 'priority', 'updatedAt'])
+        );
+      allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    // Ticket processing pipeline records
+    match /ticketProcessings/{processingId} {
+      allow get: if isValidId(processingId) && isOperator();
+      allow list: if isOperator() && resource.data.workspaceId == 'bam-primary';
+      allow create: if isOperator() && isValidId(processingId) && isValidTicketProcessing(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOperator() && isValidId(processingId) && isValidTicketProcessing(incoming()) &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().id == existing().id &&
+        incoming().bamTicketId == existing().bamTicketId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().status != 'COMPLETED' && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'intent', 'confidence', 'automationRuleId', 'retryCount',
+            'durationMs', 'lastError', 'requiresHumanReview', 'correlationId',
+            'processingStartedAt', 'classifiedAt', 'approvedAt',
+            'executionStartedAt', 'completedAt', 'updatedAt'
+          ]))
+        );
+      allow delete: if isAdmin() && isValidId(processingId);
+    }
+
+    // Immutable AI decisions
+    match /aiDecisions/{decisionId} {
+      allow get: if isValidId(decisionId) && isOperator();
+      allow list: if isOperator() && resource.data.workspaceId == 'bam-primary';
+      allow create: if isOperator() && isValidId(decisionId) && isValidAiDecision(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow delete: if isAdmin() && isValidId(decisionId);
+    }
+
+    // Human review queue items (terminal state locked for non-admins)
+    match /humanReviews/{reviewId} {
+      allow get: if isValidId(reviewId) && isOperator();
+      allow list: if isOperator() && resource.data.workspaceId == 'bam-primary';
+      allow create: if isOperator() && isValidId(reviewId) && isValidHumanReview(incoming()) &&
+        incoming().status == 'PENDING' &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOperator() && isValidId(reviewId) && isValidHumanReview(incoming()) &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().id == existing().id &&
+        incoming().ticketProcessingId == existing().ticketProcessingId &&
+        incoming().bamTicketId == existing().bamTicketId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAtIso == existing().createdAtIso &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().status == 'PENDING' &&
+            incoming().reviewedByUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'humanCorrectedIntent', 'reviewedByUid', 'reviewedBy',
+              'reviewedAt', 'reviewNotes', 'updatedAt'
+            ]))
+        );
+      allow delete: if isAdmin() && isValidId(reviewId);
+    }
+
+    // Immutable action execution history & idempotency records
+    match /actionExecutions/{executionId} {
+      allow get: if isValidId(executionId) && isOperator();
+      allow list: if isOperator() && resource.data.workspaceId == 'bam-primary';
+      allow create: if isOperator() && isValidId(executionId) && isValidActionExecution(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow delete: if isAdmin() && isValidId(executionId);
+    }
+
+    // Append-only forensic audit logs
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isOperator();
+      allow list: if isOperator() && resource.data.workspaceId == 'bam-primary';
+      allow create: if isOperator() && isValidId(logId) && isValidAuditLog(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "BAM AI Helpdesk Automation System",
+  "description": "Enterprise AI-powered Helpdesk Automation System for BAM 3 ticket processing, automated approvals, dry run/live execution, rules engine, and human review.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
